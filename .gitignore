@@ -7,4 +7,7 @@ obj/
 *.png.tmp
 DeskMon.settings.json
 DeskMon.settings.json.bak
+DeskMon.notes.json
+DeskMon.notes.json.bak
+DeskMon.notes/
 render-test.png

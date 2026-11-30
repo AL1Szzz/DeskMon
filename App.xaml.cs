@@ -54,7 +54,7 @@ namespace DeskMon
                 return;
             }
 
-            // smoke test: build both dialogs against the real App resources so a
+            // smoke test: build every window against the real App resources so a
             // broken theme reference fails loudly here instead of on a user click.
             if (e.Args.Length > 0 && e.Args[0] == "--dialog-test")
             {
@@ -65,12 +65,16 @@ namespace DeskMon
                     vibrance.Show();
                     var options = new SettingsWindow(probe);
                     options.Show();
+                    var note = new StickyNoteWindow(new NotesController(probe),
+                        new NoteData { Text = "拖入图片 / 文件 / 文字" });
+                    note.Show();
                     var close = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(2) };
                     close.Tick += (s2, e2) =>
                     {
                         close.Stop();
                         vibrance.Close();
                         options.Close();
+                        note.Close();
                         Shutdown(0);
                     };
                     close.Start();
@@ -93,6 +97,7 @@ namespace DeskMon
             }
 
             _settings = Settings.Load();
+            _notes = new NotesController(_settings);   // also owns restore/save for sticky notes
             // A passive desktop widget should not die silently; keep a small trace
             // next to the exe so a recurring failure can be diagnosed after a restart.
             DispatcherUnhandledException += (s, ev) =>
@@ -124,7 +129,7 @@ namespace DeskMon
             {
                 Interval = TimeSpan.FromSeconds(2)
             };
-            _pinTimer.Tick += (s, ev) => _window.EnsurePinned();
+            _pinTimer.Tick += (s, ev) => { _window.EnsurePinned(); _notes?.ApplyLayers(); };
             _pinTimer.Start();
 
             _applyPendingSample = ApplyPendingSample;
@@ -140,6 +145,10 @@ namespace DeskMon
                 _vibrance.Start();
             }
             catch (Exception ex) { LogError("vibrance", ex); }
+
+            // Notes open last so the widget and tray are already in place.
+            try { _notes.Restore(); }
+            catch (Exception ex) { LogError("notes", ex); }
         }
 
         private void QueueSample(Sample sample)
@@ -177,6 +186,7 @@ namespace DeskMon
         private SettingsWindow _settingsWindow;
         private VibranceService _vibrance;
         private VibranceWindow _vibranceWindow;
+        private NotesController _notes;
 
         private void OpenSettingsWindow()
         {
@@ -231,6 +241,26 @@ namespace DeskMon
             var miVibrance = new ToolStripMenuItem("游戏数字震动…");
             miVibrance.Click += (s, e) => OpenVibranceWindow();
 
+            var miNotes = new ToolStripMenuItem("便签");
+            var miNewNote = new ToolStripMenuItem("新建便签");
+            miNewNote.Click += (s, e) => _notes?.Add();
+            var miShowNotes = new ToolStripMenuItem("显示全部");
+            miShowNotes.Click += (s, e) => _notes?.ShowAll();
+            var miHideNotes = new ToolStripMenuItem("隐藏全部");
+            miHideNotes.Click += (s, e) => _notes?.HideAll();
+            var miClearNotes = new ToolStripMenuItem("清空便签…");
+            miClearNotes.Click += (s, e) =>
+            {
+                if (MessageBox.Show("确定删除全部便签及其图片吗？此操作不可撤销。", "DeskMon",
+                        MessageBoxButton.YesNo, MessageBoxImage.Question) == MessageBoxResult.Yes)
+                    _notes?.Clear();
+            };
+            miNotes.DropDownItems.Add(miNewNote);
+            miNotes.DropDownItems.Add(miShowNotes);
+            miNotes.DropDownItems.Add(miHideNotes);
+            miNotes.DropDownItems.Add(new ToolStripSeparator());
+            miNotes.DropDownItems.Add(miClearNotes);
+
             var miExit = new ToolStripMenuItem("退出");
             miExit.Click += (s, e) => ExitApp();
 
@@ -240,6 +270,7 @@ namespace DeskMon
             menu.Items.Add(_miAutoStart);
             menu.Items.Add(miOptions);
             menu.Items.Add(miVibrance);
+            menu.Items.Add(miNotes);
             menu.Items.Add(new ToolStripSeparator());
             menu.Items.Add(miExit);
             _tray.ContextMenuStrip = menu;
@@ -324,6 +355,7 @@ namespace DeskMon
             }
             _miPin.Checked = _settings.Pinned;
             _settings.Save();
+            _notes?.ApplyLayers();   // notes share the bar's pinned/unpinned tier
         }
 
         private static bool AutoStartIsSet()
@@ -380,6 +412,7 @@ namespace DeskMon
             if (_sensors != null) _sensors.Updated -= QueueSample;
             // Leaving a game in the middle of a session must not strand the colours.
             try { _vibrance?.Dispose(); } catch { }
+            try { _notes?.Dispose(); } catch { }   // flush note text/geometry and close windows
             try { _sensors?.Dispose(); } catch { }
             try
             {
