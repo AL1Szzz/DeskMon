@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.ComponentModel;
 using System.IO;
+using System.Linq;
 using System.Runtime.Serialization;
 using System.Runtime.Serialization.Json;
 using System.Threading.Tasks;
@@ -13,13 +14,33 @@ namespace DeskMon
 {
     // -------------------------------------------------------------- persisted data
 
-    /// <summary>One attachment. Path is an asset file name for images, an absolute path for files.</summary>
+    /// <summary>One attachment. Path is an asset file name for images, an absolute path for files.
+    /// Images additionally carry their free-floating geometry on the note canvas (W==0 means
+    /// "not laid out yet" -> size is derived from the decoded bitmap on first render).</summary>
     [DataContract]
     public sealed class NoteItem
     {
         [DataMember] public string Kind;   // "image" | "file"
         [DataMember] public string Path;
         [DataMember] public string Name;
+        [DataMember] public double X = 8, Y = 8, W = 0, H = 0;
+    }
+
+    /// <summary>One checklist row inside a note (Google Keep style).</summary>
+    [DataContract]
+    public sealed class NoteTodo : INotifyPropertyChanged
+    {
+        private string _text = string.Empty;
+        [DataMember] public string Text { get { return _text; } set { _text = value; } }
+
+        private bool _done;
+        [DataMember] public bool Done
+        {
+            get { return _done; }
+            set { _done = value; PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Done))); }
+        }
+
+        public event PropertyChangedEventHandler PropertyChanged;
     }
 
     [DataContract]
@@ -28,7 +49,9 @@ namespace DeskMon
         [DataMember] public string Id;
         [DataMember] public double Left = 120, Top = 120, Width = 300, Height = 230;
         [DataMember] public bool Visible = true;
+        [DataMember] public bool Locked;
         [DataMember] public string Text = string.Empty;
+        [DataMember] public List<NoteTodo> Todos = new List<NoteTodo>();
         [DataMember] public List<NoteItem> Items = new List<NoteItem>();
     }
 
@@ -75,7 +98,7 @@ namespace DeskMon
                     var image = new BitmapImage();
                     image.BeginInit();
                     image.CacheOption = BitmapCacheOption.OnLoad;
-                    image.DecodePixelWidth = 320;
+                    image.DecodePixelWidth = 900;   // images are shown / enlarged freely on the canvas
                     image.UriSource = new Uri(path, UriKind.Absolute);
                     image.EndInit();
                     image.Freeze();
@@ -116,8 +139,12 @@ namespace DeskMon
                         foreach (var n in doc.Notes)
                         {
                             if (n.Items == null) n.Items = new List<NoteItem>();
+                            if (n.Todos == null) n.Todos = new List<NoteTodo>();
                             if (n.Text == null) n.Text = string.Empty;
                             if (string.IsNullOrEmpty(n.Id)) n.Id = Guid.NewGuid().ToString("N");
+                            // Belt and braces: an older bug could duplicate items across
+                            // launches; a note never needs two attachments with the same source.
+                            n.Items = n.Items.GroupBy(i => i.Kind + "|" + i.Path).Select(g => g.First()).ToList();
                         }
                         return doc;
                     }

@@ -19,36 +19,65 @@
         </Style>
     </Window.Resources>
 
-    <Border Background="{StaticResource Surface}" CornerRadius="14"
-            BorderBrush="#26FFFFFF" BorderThickness="1">
+    <!-- Same frosted capsule as the monitor bar: a translucent gradient that lets
+         the wallpaper shine through, not an opaque dialog surface. -->
+    <Border CornerRadius="14" BorderThickness="1">
+        <Border.Background>
+            <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
+                <GradientStop Color="#66232A36" Offset="0"/>
+                <GradientStop Color="#7312161D" Offset="1"/>
+            </LinearGradientBrush>
+        </Border.Background>
+        <Border.BorderBrush>
+            <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
+                <GradientStop Color="#33FFFFFF" Offset="0"/>
+                <GradientStop Color="#0DFFFFFF" Offset="1"/>
+            </LinearGradientBrush>
+        </Border.BorderBrush>
         <Grid>
             <Grid.RowDefinitions>
                 <RowDefinition Height="Auto"/>
                 <RowDefinition Height="*"/>
             </Grid.RowDefinitions>
 
-            <!-- chrome: drag to move, buttons to add/hide -->
+            <!-- chrome: drag to move, buttons for new/todo/lock/hide -->
             <Border x:Name="TitleBar" Grid.Row="0" Padding="14,10,10,6"
                     MouseLeftButtonDown="TitleBar_MouseDown" Background="Transparent"
                     CornerRadius="14,14,0,0" Cursor="SizeAll">
                 <Grid>
                     <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                         <Ellipse Width="7" Height="7" Fill="{StaticResource Accent}" Margin="0,0,9,0"/>
-                        <TextBlock Text="便签" FontSize="12.5" FontWeight="SemiBold"
+                        <TextBlock x:Name="TitleText" Text="便签" FontSize="12.5" FontWeight="SemiBold"
                                    Foreground="{StaticResource TextDim}"/>
                     </StackPanel>
                     <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Cursor="Arrow">
                         <Button Content="＋" Style="{StaticResource IconButton}"
                                 ToolTip="新建便签" Click="Add_Click"/>
+                        <Button Content="☑" Style="{StaticResource IconButton}" FontSize="12.5"
+                                ToolTip="待办清单（回车快速添加）" Click="TodoMode_Click"/>
+                        <Button x:Name="LockBtn" Style="{StaticResource IconButton}"
+                                Click="Lock_Click" ToolTip="锁定便签">
+                            <Grid Width="15" Height="15">
+                                <Path x:Name="LockOpen" Data="M5,7.4 H10.6 V13 H5 Z M6.4,6.8 V5.4 A1.7,1.7 0 0 1 9.8,5.4 V6.8"
+                                      StrokeThickness="1.4" StrokeStartLineCap="Round" StrokeEndLineCap="Round"
+                                      Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"/>
+                                <Path x:Name="LockClosed" Visibility="Collapsed"
+                                      Data="M5,7.4 H10.6 V13 H5 Z M6.4,7.4 V5.6 A1.7,1.7 0 0 1 9.8,5.6 V7.4"
+                                      StrokeThickness="1.4" StrokeStartLineCap="Round" StrokeEndLineCap="Round"
+                                      Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"/>
+                            </Grid>
+                        </Button>
                         <Button Content="✕" Style="{StaticResource IconButton}"
                                 ToolTip="隐藏便签（托盘里可恢复）" Click="Hide_Click"/>
                     </StackPanel>
                 </Grid>
             </Border>
 
-            <Grid Grid.Row="1" Margin="14,0,14,14">
+            <Grid Grid.Row="1" Margin="14,2,14,12">
                 <Grid.RowDefinitions>
                     <RowDefinition Height="*"/>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="Auto"/>
                     <RowDefinition Height="Auto"/>
                 </Grid.RowDefinitions>
 
@@ -56,7 +85,64 @@
                          AcceptsReturn="True" TextWrapping="Wrap" AllowDrop="True"
                          VerticalScrollBarVisibility="Auto" TextChanged="Body_TextChanged"/>
 
-                <ScrollViewer x:Name="AttachScroll" Grid.Row="1" MaxHeight="190"
+                <!-- checklist (Google Keep style) -->
+                <ScrollViewer x:Name="TodoScroll" Grid.Row="1" MaxHeight="150"
+                              VerticalScrollBarVisibility="Auto" Visibility="Collapsed"
+                              Margin="0,6,0,0">
+                    <ItemsControl x:Name="Todos">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <Grid x:Name="Row" Background="Transparent" Margin="0,0,0,3">
+                                    <StackPanel Orientation="Horizontal">
+                                        <Border Width="15" Height="15" CornerRadius="8" Cursor="Hand"
+                                                BorderBrush="#8CFFFFFF" BorderThickness="1"
+                                                Background="Transparent" VerticalAlignment="Center"
+                                                MouseLeftButtonDown="TodoToggle_Click">
+                                            <Path x:Name="Tick" Data="M3,7.5 L6,10 L11.5,4.2"
+                                                  Stroke="#FFFFFFFF" StrokeThickness="1.6"
+                                                  StrokeStartLineCap="Round" StrokeEndLineCap="Round"
+                                                  Stretch="None" Visibility="Collapsed"
+                                                  HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                        </Border>
+                                        <TextBlock x:Name="TodoText" Text="{Binding Text}" Margin="9,0,26,0"
+                                                   FontSize="12.5" VerticalAlignment="Center"
+                                                   Foreground="{StaticResource Text}"
+                                                   ToolTip="{Binding Text}"/>
+                                    </StackPanel>
+                                    <Button x:Name="Del" Content="✕" Style="{StaticResource NoteChipRemove}"
+                                            HorizontalAlignment="Right" VerticalAlignment="Center"
+                                            Visibility="Collapsed" ToolTip="删除待办"
+                                            Click="TodoRemove_Click"/>
+                                </Grid>
+                                <DataTemplate.Triggers>
+                                    <Trigger SourceName="Row" Property="IsMouseOver" Value="True">
+                                        <Setter TargetName="Del" Property="Visibility" Value="Visible"/>
+                                    </Trigger>
+                                    <DataTrigger Binding="{Binding Done}" Value="True">
+                                        <Setter TargetName="Tick" Property="Visibility" Value="Visible"/>
+                                        <Setter TargetName="TodoText" Property="TextDecorations" Value="Strikethrough"/>
+                                        <Setter TargetName="TodoText" Property="Foreground" Value="{StaticResource TextDim}"/>
+                                    </DataTrigger>
+                                </DataTemplate.Triggers>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                </ScrollViewer>
+
+                <!-- quick add row for checklist items -->
+                <Border x:Name="TodoAddRow" Grid.Row="2" Visibility="Collapsed" Margin="0,4,0,0"
+                        Background="#1FFFFFFF" CornerRadius="8" Padding="8,4">
+                    <Grid>
+                        <TextBox x:Name="TodoInput" Style="{StaticResource NoteTextBox}" FontSize="12.5"
+                                 KeyDown="TodoInput_KeyDown" TextChanged="TodoInput_TextChanged"/>
+                        <TextBlock x:Name="TodoHint" Text="新建待办，回车添加" FontSize="12.5"
+                                   Foreground="#78C3CCDA" Margin="3,0,0,0" VerticalAlignment="Center"
+                                   IsHitTestVisible="False"/>
+                    </Grid>
+                </Border>
+
+                <!-- file chips (images live on the canvas instead) -->
+                <ScrollViewer x:Name="AttachScroll" Grid.Row="3" MaxHeight="190"
                               VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
                               Visibility="Collapsed" Margin="0,8,0,0">
                     <ItemsControl x:Name="Attachments">
@@ -69,26 +155,18 @@
                                         MouseLeftButtonDown="Chip_DoubleClick" Cursor="Hand">
                                     <Grid>
                                         <Grid.RowDefinitions>
-                                            <RowDefinition Height="74"/>
+                                            <RowDefinition Height="34"/>
                                             <RowDefinition Height="Auto"/>
                                         </Grid.RowDefinitions>
 
                                         <Border Grid.Row="0" CornerRadius="7" ClipToBounds="True"
                                                 Background="{StaticResource FieldFill}">
-                                            <Grid>
-                                                <Image x:Name="ThumbImg" Source="{Binding Thumbnail}"
-                                                       Stretch="UniformToFill" HorizontalAlignment="Center"
-                                                       VerticalAlignment="Center"/>
-                                                <Border x:Name="FileGlyph" Visibility="Collapsed"
-                                                        Background="{StaticResource CardHover}">
-                                                    <TextBlock Text="文件" FontSize="12"
-                                                               Foreground="{StaticResource TextDim}"
-                                                               HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                                                </Border>
-                                            </Grid>
+                                            <TextBlock Text="文件" FontSize="12"
+                                                       Foreground="{StaticResource TextDim}"
+                                                       HorizontalAlignment="Center" VerticalAlignment="Center"/>
                                         </Border>
 
-                                        <TextBlock Grid.Row="1" Text="{Binding Name}" Margin="0,6,14,0"
+                                        <TextBlock Grid.Row="1" Text="{Binding Name}" Margin="0,6,0,0"
                                                    FontSize="11.5" Foreground="{StaticResource TextDim}"
                                                    TextTrimming="CharacterEllipsis" ToolTip="{Binding Name}"/>
 
@@ -98,16 +176,14 @@
                                                 Click="ChipRemove_Click"/>
                                     </Grid>
                                 </Border>
-                                <DataTemplate.Triggers>
-                                    <DataTrigger Binding="{Binding Kind}" Value="file">
-                                        <Setter TargetName="ThumbImg" Property="Visibility" Value="Collapsed"/>
-                                        <Setter TargetName="FileGlyph" Property="Visibility" Value="Visible"/>
-                                    </DataTrigger>
-                                </DataTemplate.Triggers>
                             </DataTemplate>
                         </ItemsControl.ItemTemplate>
                     </ItemsControl>
                 </ScrollViewer>
+
+                <!-- free-floating image canvas: every image can be dragged, resized and
+                     layered anywhere over the note; empty areas let clicks fall through -->
+                <Canvas x:Name="ImageCanvas" Grid.Row="0" Grid.RowSpan="4" Background="{x:Null}"/>
             </Grid>
 
             <!-- bottom-right resize grip -->
